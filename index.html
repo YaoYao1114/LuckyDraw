@@ -232,6 +232,12 @@
                     </div>
                 </div>
                 <div class="space-y-2 pt-2 border-t border-white/10">
+                    <label class="text-xs text-white/80 font-bold block">自訂中獎音效 (MP3 / WAV)</label>
+                    <input id="customWinSoundInput" type="file" accept="audio/*" class="text-xs text-white/70 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-amber-500 file:text-amber-950 file:font-bold cursor-pointer w-full" />
+                    <div id="customWinSoundStatus" class="text-[11px] text-amber-300 hidden"></div>
+                    <button id="clearWinSoundBtn" class="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs cursor-pointer">清除自訂音效（改回內建）</button>
+                </div>
+                <div class="space-y-2 pt-2 border-t border-white/10">
                     <label class="text-xs text-white/80 font-bold block">自訂背景圖片</label>
                     <input id="customBgInput" type="file" accept="image/*" class="text-xs text-white/70 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-amber-500 file:text-amber-950 file:font-bold cursor-pointer w-full" />
                     <button id="clearBgBtn" class="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs cursor-pointer">清除自訂背景</button>
@@ -284,6 +290,7 @@
             isMuted: false,
             panelCollapsed: false,
             customBgDataUrl: null,
+            customWinSoundDataUrl: null,
             bgDimOpacity: 0.4,
             tickSoundType: 'classic',
             winSoundType: 'lottery',
@@ -413,6 +420,13 @@
 
         function playWinSound() {
             if (state.isMuted) return;
+            if (state.customWinSoundDataUrl) {
+                try {
+                    const audio = new Audio(state.customWinSoundDataUrl);
+                    audio.play().catch(() => {});
+                    return;
+                } catch (e) {}
+            }
             ensureAudio();
             const now = audioCtx.currentTime;
             const t = state.winSoundType;
@@ -813,41 +827,82 @@
             }
         }
 
+        function updateCustomWinSoundStatus() {
+            const el = document.getElementById('customWinSoundStatus');
+            if (!el) return;
+            if (state.customWinSoundDataUrl) {
+                el.textContent = '✅ 目前使用自訂上傳的中獎音效';
+                el.classList.remove('hidden');
+            } else {
+                el.classList.add('hidden');
+            }
+        }
+
         function bindEvents() {
+            // 右上角浮動工具列：靜音與收合控台
+            const muteBtn = document.getElementById('muteBtn');
+            const updateMuteIcon = () => {
+                if (muteBtn) muteBtn.innerHTML = state.isMuted ? '<i class="fa-solid fa-volume-xmark text-rose-400"></i>' : '<i class="fa-solid fa-volume-high"></i>';
+            };
+            updateMuteIcon();
+            if (muteBtn) {
+                muteBtn.onclick = () => {
+                    state.isMuted = !state.isMuted;
+                    saveState();
+                    updateMuteIcon();
+                };
+            }
+            document.getElementById('togglePanelBtn').onclick = () => {
+                state.panelCollapsed = !state.panelCollapsed;
+                saveState();
+                applyPanelState();
+            };
+
             // 分頁切換
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.onclick = () => {
+                    const target = btn.dataset.tab;
                     document.querySelectorAll('.tab-btn').forEach(b => {
                         b.classList.remove('text-amber-300', 'border-b-2', 'border-amber-400', 'bg-white/5');
                         b.classList.add('text-white/60');
                     });
                     btn.classList.add('text-amber-300', 'border-b-2', 'border-amber-400', 'bg-white/5');
+                    btn.classList.remove('text-white/60');
                     document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
-                    document.getElementById(`tab-${btn.dataset.tab}`).classList.remove('hidden');
+                    document.getElementById(`tab-${target}`).classList.remove('hidden');
                 };
             });
 
-            // 部門切換與管理
-            const switchGroup = (id) => {
-                state.activeGroupId = id;
+            // 組別 / 部門切換與新增
+            const onGroupChange = (e) => {
+                state.activeGroupId = e.target.value;
                 saveState();
                 renderAll();
                 rebuildOffscreenWheel();
                 drawWheel();
             };
-            document.getElementById('stageGroupSelect').onchange = (e) => switchGroup(e.target.value);
-            document.getElementById('panelGroupSelect').onchange = (e) => switchGroup(e.target.value);
+            document.getElementById('stageGroupSelect').onchange = onGroupChange;
+            document.getElementById('panelGroupSelect').onchange = onGroupChange;
+
             document.getElementById('addGroupBtn').onclick = () => {
                 showDialog({
                     title: '新增部門 / 組別',
-                    message: '<input id="newGroupNameInput" type="text" placeholder="例如：資訊部、業務部..." class="w-full mt-2 px-3 py-2 rounded-lg bg-black/50 border border-amber-400/50 text-white text-sm focus:outline-none" />',
+                    message: '<input id="newGroupNameInput" type="text" placeholder="請輸入部門名稱 (例：資訊部)" class="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/20 text-white text-sm focus:outline-none focus:border-amber-400" />',
                     showCancel: true,
                     onOk: () => {
                         const name = document.getElementById('newGroupNameInput')?.value.trim();
                         if (!name) return;
-                        const ng = { id: 'g_' + Date.now(), name, activePrizeId: null, participants: [], removedParticipants: [], absentParticipants: [], prizes: [] };
-                        state.groups.push(ng);
-                        state.activeGroupId = ng.id;
+                        const newGroup = {
+                            id: 'g_' + Date.now(),
+                            name,
+                            activePrizeId: null,
+                            participants: [],
+                            removedParticipants: [],
+                            absentParticipants: [],
+                            prizes: []
+                        };
+                        state.groups.push(newGroup);
+                        state.activeGroupId = newGroup.id;
                         saveState();
                         renderAll();
                         rebuildOffscreenWheel();
@@ -987,12 +1042,24 @@
             };
             document.getElementById('clearBgBtn').onclick = () => { state.customBgDataUrl = null; saveState(); applyCustomBg(); };
 
-            // 工具列
-            document.getElementById('togglePanelBtn').onclick = () => { state.panelCollapsed = !state.panelCollapsed; saveState(); applyPanelState(); };
-            document.getElementById('muteBtn').onclick = () => {
-                state.isMuted = !state.isMuted;
-                document.getElementById('muteBtn').innerHTML = state.isMuted ? '<i class="fa-solid fa-volume-xmark text-rose-400"></i>' : '<i class="fa-solid fa-volume-high"></i>';
+            document.getElementById('customWinSoundInput').onchange = (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    state.customWinSoundDataUrl = ev.target.result;
+                    saveState();
+                    updateCustomWinSoundStatus();
+                    showToast('已套用自訂中獎音效！');
+                };
+                reader.readAsDataURL(file);
+            };
+            document.getElementById('clearWinSoundBtn').onclick = () => {
+                state.customWinSoundDataUrl = null;
+                document.getElementById('customWinSoundInput').value = '';
                 saveState();
+                updateCustomWinSoundStatus();
+                showToast('已清除自訂音效，改回內建');
             };
             document.getElementById('fullscreenBtn').onclick = () => {
                 if (!document.fullscreenElement) {
@@ -1032,6 +1099,7 @@
         document.body.className = `${state.theme} h-screen w-screen flex select-none relative`;
         bindEvents();
         applyCustomBg();
+        updateCustomWinSoundStatus();
         applyPanelState();
         renderAll();
         resizeWheelCanvas();
