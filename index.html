@@ -561,6 +561,11 @@
                 showDialog({ title: '尚未選擇獎項', message: '請先至右側「獎項」分頁新增並選擇獎項。' });
                 return;
             }
+            const remaining = Math.max(0, prize.qty - getPrizeWinnerCount(prize.id));
+            if (remaining <= 0) {
+                showDialog({ title: '獎項已抽完', message: `「${prize.name}」的名額已全數抽完，請切換下一個獎項或新增名額！` });
+                return;
+            }
 
             ensureAudio();
             isSpinning = true;
@@ -592,9 +597,12 @@
                 if (t < 1) {
                     requestAnimationFrame(animate);
                 } else {
-                    isSpinning = false;
                     pendingWinnerName = group.participants[currentIndex];
-                    showWinnerModal(pendingWinnerName, prize);
+                    // 停留 1.2 秒讓現場同事看到指針指到誰，再跳出中獎資訊
+                    setTimeout(() => {
+                        isSpinning = false;
+                        showWinnerModal(pendingWinnerName, prize);
+                    }, 1200);
                 }
             }
             requestAnimationFrame(animate);
@@ -682,18 +690,33 @@
         function renderStageHeader() {
             const group = getActiveGroup();
             const prize = getActivePrize();
+            const spinBtn = document.getElementById('mainSpinBtn');
             document.getElementById('stageParticipantCount').textContent = group.participants.length;
             if (prize) {
                 const won = getPrizeWinnerCount(prize.id);
+                const rem = Math.max(0, prize.qty - won);
                 document.getElementById('stagePrizeName').textContent = prize.name;
                 document.getElementById('stagePrizeDesc').textContent = prize.desc || '';
-                document.getElementById('stagePrizeRemaining').textContent = Math.max(0, prize.qty - won);
+                document.getElementById('stagePrizeRemaining').textContent = rem;
                 document.getElementById('stagePrizeTotal').textContent = prize.qty;
+                if (spinBtn) {
+                    if (rem <= 0) {
+                        spinBtn.classList.add('opacity-60');
+                        spinBtn.innerHTML = '<i class="fa-solid fa-check-double"></i><span>本獎項已抽完</span>';
+                    } else {
+                        spinBtn.classList.remove('opacity-60');
+                        spinBtn.innerHTML = '<i class="fa-solid fa-play"></i><span>開始抽獎</span><span class="text-xs font-bold bg-amber-950/20 px-2 py-0.5 rounded">Space</span>';
+                    }
+                }
             } else {
                 document.getElementById('stagePrizeName').textContent = '尚未設定獎項';
                 document.getElementById('stagePrizeDesc').textContent = '請至右側控台新增獎項';
                 document.getElementById('stagePrizeRemaining').textContent = '0';
                 document.getElementById('stagePrizeTotal').textContent = '0';
+                if (spinBtn) {
+                    spinBtn.classList.remove('opacity-60');
+                    spinBtn.innerHTML = '<i class="fa-solid fa-play"></i><span>開始抽獎</span><span class="text-xs font-bold bg-amber-950/20 px-2 py-0.5 rounded">Space</span>';
+                }
             }
         }
 
